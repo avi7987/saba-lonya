@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { later } from "@/server/analyze";
+import { countFaces, later } from "@/server/analyze";
 import { checkKnown, openQuestions, ownQuestions, quizCards, quizOn } from "@/server/quiz";
 
 export const runtime = "nodejs";
@@ -11,5 +11,7 @@ export async function GET(req: Request) {
   const cards = on ? await quizCards(want) : [];
   // in the background: which questions the verified facts already answer (a few at a time, kept until the facts change)
   if (on) await later(checkKnown([...(await openQuestions()).map((x) => x.q), ...(await ownQuestions())]).catch(() => {}));
+  // and the people in photos shared before they were counted
+  if (on) await later(countFaces(2).catch(() => {}));
   return NextResponse.json({ on, cards }, { headers: { "Cache-Control": "no-store" } });
 }

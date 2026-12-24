@@ -204,11 +204,13 @@ export async function quizCards(want?: string): Promise<QuizCard[]> {
       .filter((f) => f.kind !== "audio" && !f.deleteRequest && !f.page && m.type !== "letter" && m.type !== "recipe" && !(m.type === "story" && !f.aiTriedAt) && (f.thumb || f.kind === "image"))
       .map((f) => ({ m, f, tagged: new Set([...(m.people ?? []), ...(f.people ?? [])]) }))
   );
-  // who is in it: asked only when someone may be there who is not named yet. Grandpa alone needs no
-  // question; a photo with nobody in it (a place, a thing) neither.
+  // who is in it: asked only when someone may be there who is not named yet. On Grandpa's own site
+  // one of the people in a photo is taken to be Grandpa, tagged or not: a photo of Grandpa alone, or of
+  // Grandpa with everyone else already named, needs no question; a photo with nobody in it neither.
   const askWho = (f: (typeof files)[number]["f"], tagged: Set<string>) => {
     if (f.faces === 0) return false;
-    if (typeof f.faces === "number") return f.faces > tagged.size;
+    const named = tagged.size + (tagged.has(ROOT) ? 0 : 1);
+    if (typeof f.faces === "number") return f.faces > named;
     return tagged.size === 0;
   };
   const done = await answeredIds();

@@ -4,6 +4,7 @@ import { cleanDate, formatDate } from "@/lib/photoDate";
 import { rateLimited } from "@/server/auth";
 import { store, type FileNote } from "@/server/store";
 import { resolvePeople } from "@/server/people";
+import { markAnswered } from "@/server/quiz";
 import { enqueueFacts, runJobs } from "@/server/knowledge";
 import { later } from "@/server/analyze";
 
@@ -66,5 +67,7 @@ export async function POST(req: Request) {
     await enqueueFacts(m.id);
     await later(runJobs({ memoryId: m.id }));
   }
+  // someone named the people in it: "who is in this photo" is not asked about it again
+  if (people.length) await markAnswered(`pp-${m.id}-${f.name}`).catch(() => {});
   return NextResponse.json({ ok: true, dated: !!(date && canDate), file: updated?.files.find((x) => x.name === f.name) });
 }

@@ -53,3 +53,26 @@ export async function analyzeMemory(id: string, opts: { only?: string; force?: b
     }),
   }));
 }
+
+/**
+ * Photos shared before the computer counted the people in them are counted now, a couple at a
+ * time (from the questions' background work), so "who is in it" is asked only where someone may
+ * be unnamed.
+ */
+export async function countFaces(limit = 2) {
+  let n = 0;
+  for (const m of await store.list()) {
+    if (n >= limit) break;
+    if (m.status === "rejected") continue;
+    for (const f of m.files) {
+      if (n >= limit) break;
+      if (f.kind !== "image" || f.page || f.deleteRequest || typeof f.faces === "number" || f.facesTriedAt) continue;
+      const src = f.thumb ?? (f.size < 2_000_000 ? f.name : undefined);
+      const bytes = src ? await store.readFile(m.id, src) : undefined;
+      n++;
+      const est = bytes ? await estimatePhoto(bytes) : null;
+      const tried = new Date().toISOString();
+      await store.update(m.id, (cur) => ({ ...cur, files: cur.files.map((x) => (x.name === f.name ? { ...x, faces: est?.faces ?? x.faces, facesTriedAt: tried } : x)) }));
+    }
+  }
+}
