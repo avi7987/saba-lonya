@@ -383,7 +383,9 @@ async function translate(j: StoredJob): Promise<boolean | "skip"> {
         role: "system",
         content: `You translate family papers of grandfather Lonya (letters, poems, greetings, mostly in Russian) into natural, warm modern Hebrew.
 Rules:
-- Translate everything, line by line: keep the same line breaks and stanzas, so a poem stays a poem. Do not try to rhyme; keep the meaning and the feeling.
+- The goal: that a Hebrew reader today understands exactly what he wrote, in Hebrew that sounds as if it was written in Hebrew. Translate by meaning, not word by word: rebuild each sentence in natural Hebrew word order and phrasing, and use the Hebrew expression where Russian has its own. No rhymes needed.
+- Keep his stanzas and roughly his lines (a sentence may move between two lines when Hebrew reads better). Lonya writes about himself in the masculine; get every Hebrew gender and number right.
+- Before answering, read your Hebrew once more as a Hebrew editor: anything that sounds translated, stiff or unclear, rewrite.
 - Keep family names as names, written in Hebrew letters (Циля → צילה, Динка → דינקה), and keep dates and numbers as they are. "в/ч" is a military unit (יחידה צבאית).
 - Well-known people and places (poets, writers, cities, rivers) take their usual Hebrew spelling, as in a Hebrew encyclopedia (Есенин → יסנין, Маяковский → מאיאקובסקי, Пушкин → פושקין, Днестр → דניסטר).
 - Idioms and set phrases are translated by what they mean in Hebrew, not word for word.
@@ -588,19 +590,29 @@ export async function queueState() {
 
 const kept = (t: StoredText) => t.by === "owner" || t.by === "careful";
 
+/**
+ * The way the careful reading translates. When it changes (2: natural Hebrew by meaning, not word
+ * by word), pages translated the older way are translated again; their words and facts are kept.
+ */
+export const CAREFUL_STYLE = 2;
+const translationCurrent = (t: StoredText) => t.by === "owner" || (t.by === "careful" && t.model === `claude:${CAREFUL_STYLE}`);
+
 /** pages of writing not read carefully (or by the owner) yet, a memory at a time */
 export async function pendingPages(limit = 20) {
   const texts = await textStore.list("approved");
-  const out: { memoryId: string; title?: string; author: string; type?: string; arranged: boolean; pages: { file: string; position: number; url: string; draft?: string }[] }[] = [];
+  const out: { memoryId: string; title?: string; author: string; type?: string; arranged: boolean; retranslate: boolean; pages: { file: string; position: number; url: string; draft?: string; read?: string }[] }[] = [];
   let count = 0;
   for (const m of await store.list()) {
     if (m.status === "rejected" || !readsPages(m)) continue;
     const pages = pageFiles(m).filter((f) => f.page || m.type === "letter" || m.type === "recipe");
     const mine = texts.filter((t) => t.memoryId === m.id);
+    const readWell = (name: string) => mine.find((t) => t.file === name && t.source === "ocr" && kept(t));
     const done = (name: string) => {
-      const o = mine.find((t) => t.file === name && t.source === "ocr" && kept(t));
-      return !!o && (isHebrew(o.text) || mine.some((t) => t.file === name && t.source === "translation" && kept(t)));
+      const o = readWell(name);
+      return !!o && (isHebrew(o.text) || mine.some((t) => t.file === name && t.source === "translation" && translationCurrent(t)));
     };
+    // every page already read carefully: only its translation is due again (the new way)
+    const retranslate = pages.every((f) => !!readWell(f.name));
     if (!pages.length || pages.every((f) => done(f.name))) continue;
     out.push({
       memoryId: m.id,
@@ -608,7 +620,12 @@ export async function pendingPages(limit = 20) {
       author: m.author,
       type: m.type,
       arranged: !!m.pageOrder && m.pageOrder.by !== "ai",
-      pages: pages.map((f, i) => ({ file: f.name, position: i + 1, url: `/api/files/memories/${m.id}/${f.name}`, draft: mine.find((t) => t.file === f.name && t.source === "ocr")?.text })),
+      retranslate,
+      pages: pages.map((f, i) => {
+        const well = readWell(f.name);
+        // when read carefully already, the words themselves are given: only the Hebrew is written anew
+        return { file: f.name, position: i + 1, url: `/api/files/memories/${m.id}/${f.name}`, draft: well ? undefined : mine.find((t) => t.file === f.name && t.source === "ocr")?.text, read: well?.text };
+      }),
     });
     count += pages.length;
     if (count >= limit) break;
@@ -639,7 +656,7 @@ export async function saveCareful(r: CarefulResult) {
     const original = typeof p.original === "string" ? p.original.trim().slice(0, 20000) : "";
     const he = typeof p.he === "string" ? p.he.trim().slice(0, 20000) : "";
     if (original && !owner(p.file, "ocr")) await saveText({ memoryId: m.id, file: p.file }, "ocr", original, "claude", "careful");
-    if (he && !owner(p.file, "translation")) await saveText({ memoryId: m.id, file: p.file }, "translation", he, "claude", "careful");
+    if (he && !owner(p.file, "translation")) await saveText({ memoryId: m.id, file: p.file }, "translation", he, `claude:${CAREFUL_STYLE}`, "careful");
     if (original || he) saved++;
   }
   // the pages are pages of writing (whatever kind of memory they were shared as)
