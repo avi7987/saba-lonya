@@ -208,10 +208,15 @@ export async function quizCards(want?: string): Promise<QuizCard[]> {
   // one of the people in a photo is taken to be Grandpa, tagged or not: a photo of Grandpa alone, or of
   // Grandpa with everyone else already named, needs no question; a photo with nobody in it neither.
   const askWho = (f: (typeof files)[number]["f"], tagged: Set<string>) => {
+    // a place or a thing
     if (f.faces === 0) return false;
-    const named = tagged.size + (tagged.has(ROOT) ? 0 : 1);
-    if (typeof f.faces === "number") return f.faces > named;
-    return tagged.size === 0;
+    // someone was already named: the rest is Grandpa, and the count of people is not trusted to say otherwise
+    if ([...tagged].some((x) => x !== ROOT)) return false;
+    // one person: Grandpa
+    if (f.faces === 1) return false;
+    // tagged as the person alone, and not counted yet: taken as alone
+    if (tagged.has(ROOT) && typeof f.faces !== "number") return false;
+    return true;
   };
   const done = await answeredIds();
   // what the family already told in answer to a question (also before answers were remembered here)
